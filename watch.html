@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Your SnapDag recap</title>
-<style>body{margin:0;background:#0b1a14;color:#fff;font:16px system-ui;text-align:center;padding:24px}video{width:100%;max-width:480px;border-radius:16px}a{display:inline-block;margin-top:16px;padding:12px 20px;border-radius:12px;background:#d62839;color:#fff;text-decoration:none}</style></head>
-<body><h1>Your SnapDag recap</h1><video id="v" controls playsinline></video><br><a id="d">Save video</a><p>Videos are deleted after about a day, so save yours now.</p>
+<style>body{margin:0;background:#0b1a14;color:#fff;font:16px system-ui;text-align:center;padding:24px}video{max-width:100%;max-height:70vh;border-radius:16px}a{display:inline-block;margin-top:16px;padding:12px 20px;border-radius:12px;background:#d62839;color:#fff;text-decoration:none}</style></head>
+<body><h1>Your SnapDag recap</h1><video id="v" controls playsinline autoplay muted loop></video><br><a id="d">Save video</a><p>Videos are deleted after about a day, so save yours now.</p>
 <script>
 const url = new URLSearchParams(location.search).get('v') || '';
 let ok = false; try { const u = new URL(url); ok = u.protocol === 'https:' && u.hostname.endsWith('.public.blob.vercel-storage.com'); } catch {}

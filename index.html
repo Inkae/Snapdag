@@ -1015,8 +1015,7 @@
         if (i < total - 1) await wait(650);
       }
 
-      await wait(800);
-      recap.stop();
+      await recap.stop();
 
       state.isCapturing = false;
       shotIndicator.classList.add('hidden');
@@ -1032,43 +1031,71 @@
     // Session recap video + QR code
     // =========================================================
     const recap = {
-      recorder: null, blob: null,
+      blob: null, clips: [], timer: null,
+      // Keep the last 3 seconds before each shot
       start() {
         document.getElementById('recapBox').classList.add('hidden');
         this.blob = null;
-        const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 360 });
-        if (!window.MediaRecorder || !canvas.captureStream) return;
-        const g = canvas.getContext('2d');
-        const draw = () => {
-          g.save();
+        this.clips = [];
+        clearInterval(this.timer);
+        this.timer = setInterval(() => {
+          const c = Object.assign(document.createElement('canvas'), { width: 320, height: 240 });
+          const g = c.getContext('2d');
           g.filter = state.selectedFilter.css;
-          if (bg.on) g.drawImage(bg.canvas, 0, 0, 480, 360);
+          if (bg.on) g.drawImage(bg.canvas, 0, 0, 320, 240);
           else {
             const vw = video.videoWidth || 640, vh = video.videoHeight || 480;
-            const k = Math.max(480 / vw, 360 / vh);
-            if (state.isMirrored) { g.translate(480, 0); g.scale(-1, 1); }
-            g.drawImage(video, (480 - vw * k) / 2, (360 - vh * k) / 2, vw * k, vh * k);
+            const k = Math.max(320 / vw, 240 / vh);
+            g.save();
+            if (state.isMirrored) { g.translate(320, 0); g.scale(-1, 1); }
+            g.drawImage(video, (320 - vw * k) / 2, (240 - vh * k) / 2, vw * k, vh * k);
+            g.restore();
           }
-          g.restore();
-          if (aqua.on) g.drawImage(aqua.canvas, 0, 0, 480, 360);
+          if (aqua.on) g.drawImage(aqua.canvas, 0, 0, 320, 240);
+          const clip = (this.clips[state.capturedFrames.length] ||= []);
+          clip.push(c);
+          if (clip.length > 30) clip.shift();
+        }, 100);
+      },
+      // Play all clips together inside the frame design and record that
+      async stop() {
+        clearInterval(this.timer);
+        const total = getLayoutShotCount();
+        const scale = Math.min(1, 960 / stripCanvas.height);
+        const out = document.createElement('canvas');
+        out.width = Math.round(stripCanvas.width * scale / 2) * 2;
+        out.height = Math.round(stripCanvas.height * scale / 2) * 2;
+        if (!window.MediaRecorder || !out.captureStream) return;
+        const g = out.getContext('2d');
+        const show = n => {
+          state.liveFrames = this.clips.slice(0, total).map(clip => clip[n % clip.length]);
+          renderPhotoStrip();
+          g.drawImage(stripCanvas, 0, 0, out.width, out.height);
         };
-        draw();
-        this.timer = setInterval(draw, 66);
-        const type = ['video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
-        const chunks = [];
-        this.recorder = new MediaRecorder(canvas.captureStream(15), { mimeType: type, videoBitsPerSecond: 800000 });
-        this.recorder.ondataavailable = e => chunks.push(e.data);
-        this.recorder.onstop = () => {
+        shutterText.textContent = 'Making recap…';
+        try {
+          show(0);
+          const type = ['video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+          const recorder = new MediaRecorder(out.captureStream(10), { mimeType: type, videoBitsPerSecond: 1500000 });
+          const chunks = [];
+          recorder.ondataavailable = e => chunks.push(e.data);
+          const done = new Promise(resolve => { recorder.onstop = resolve; });
+          recorder.start();
+          for (let n = 0; n < 60; n++) { show(n); await wait(100); }
+          recorder.stop();
+          await done;
           this.blob = new Blob(chunks, { type });
           document.getElementById('recapBox').classList.remove('hidden');
           document.getElementById('recapQr').innerHTML = '';
           document.getElementById('recapBtn').classList.remove('hidden');
-        };
-        this.recorder.start();
-      },
-      stop() {
-        clearInterval(this.timer);
-        if (this.recorder?.state === 'recording') this.recorder.stop();
+        } catch (err) {
+          console.error(err);
+          showToast('Could not make the recap video.');
+        } finally {
+          state.liveFrames = null;
+          renderPhotoStrip();
+          this.clips = [];
+        }
       }
     };
 
@@ -1152,8 +1179,9 @@
         drawRoundedRect(ctx, x, y, photoW, photoH, f.radius);
         ctx.clip();
 
-        if (state.capturedFrames[i]) {
-          ctx.drawImage(state.capturedFrames[i], x, y, photoW, photoH);
+        const shot = state.liveFrames?.[i] || state.capturedFrames[i];
+        if (shot) {
+          ctx.drawImage(shot, x, y, photoW, photoH);
         } else if (isSampleMode) {
           // Stylized sample preview card so users can design their frame first
           const sGrad = ctx.createLinearGradient(x, y, x + photoW, y + photoH);
