@@ -201,6 +201,7 @@
         <div class="relative isolate w-full aspect-[4/3] bg-black rounded-2xl overflow-hidden border border-studio-border/80 flex items-center justify-center">
           <!-- Live Video Feed -->
           <video id="video" autoplay playsinline muted class="w-full h-full object-cover mirror transition-[filter] duration-200"></video>
+          <canvas id="bgCanvas" width="960" height="720" class="hidden absolute inset-0 w-full h-full object-cover pointer-events-none"></canvas>
           <canvas id="aquaCanvas" width="960" height="720" class="hidden absolute inset-0 w-full h-full object-cover pointer-events-none"></canvas>
 
           <!-- Top HUD -->
@@ -251,7 +252,9 @@
 
         <!-- Camera Toolbar -->
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 px-1">
-          <div class="flex items-center gap-2">
+          <div class="flex-wrap flex items-center gap-2">
+            <input id="bgInput" type="file" accept="image/*" class="hidden" />
+            <button id="bgBtn" type="button" class="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-studio-card border border-studio-border text-sm font-medium">🖼️ <span>Add Background</span></button>
             <button id="aquaBtn" type="button" aria-pressed="false" class="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-studio-card border border-studio-border text-sm font-medium">🐠 <span>Aquarium: Off</span></button>
             <button id="mirrorBtn" type="button" class="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-studio-card hover:bg-slate-800 border border-studio-border text-xs sm:text-sm font-medium text-slate-200 transition active:scale-95">
               <svg class="w-4 h-4 text-studio-coral" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -958,11 +961,12 @@
 
       ctx.save();
       ctx.filter = state.selectedFilter.css;
-      if (state.isMirrored) {
+      if (state.isMirrored && !bg.on) {
         ctx.translate(captureCanvas.width, 0);
         ctx.scale(-1, 1);
       }
-      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, captureCanvas.width, captureCanvas.height);
+      if (bg.on) ctx.drawImage(bg.canvas, 0, 0);
+      else ctx.drawImage(video, sx, sy, sw, sh, 0, 0, captureCanvas.width, captureCanvas.height);
       ctx.restore();
       if (aqua.on) { drawAquarium(performance.now()); ctx.drawImage(aqua.canvas, 0, 0); }
 
@@ -1128,6 +1132,95 @@
     }
 
     // =========================================================
+    // Custom background (person cut-out)
+    // =========================================================
+    const newLayer = () => Object.assign(document.createElement('canvas'), { width: 960, height: 720 });
+    const bg = { on: false, image: null, model: null, canvas: document.getElementById('bgCanvas'), back: newLayer(), person: newLayer() };
+    const bgBtn = document.getElementById('bgBtn'), bgInput = document.getElementById('bgInput');
+    const bgLabel = text => { bgBtn.querySelector('span').textContent = text; };
+
+    // Draw a source cropped to fill 960x720
+    function cover(g, src, w, h) {
+      const k = Math.max(960 / w, 720 / h);
+      g.drawImage(src, (960 - w * k) / 2, (720 - h * k) / 2, w * k, h * k);
+    }
+
+    function composeBackground(r) {
+      if (!bg.on) return;
+      const p = bg.person.getContext('2d'), g = bg.canvas.getContext('2d');
+      const w = video.videoWidth, h = video.videoHeight;
+      p.clearRect(0, 0, 960, 720);
+      p.globalCompositeOperation = 'source-over';
+      cover(p, r.segmentationMask, w, h);
+      p.globalCompositeOperation = 'source-in';
+      cover(p, r.image, w, h);
+      cover(g, bg.image, bg.image.width, bg.image.height);
+      if (aqua.on) g.drawImage(bg.back, 0, 0);
+      g.save();
+      if (state.isMirrored) { g.translate(960, 0); g.scale(-1, 1); }
+      g.drawImage(bg.person, 0, 0);
+      g.restore();
+      bg.canvas.style.filter = state.selectedFilter.css;
+      bg.canvas.classList.remove('hidden');
+      bgLabel('Remove Background');
+    }
+
+    async function bgLoop() {
+      if (!bg.on) return;
+      try {
+        if (video.readyState >= 2 && video.videoWidth) await bg.model.send({ image: video });
+      } catch (err) {
+        console.error(err);
+        stopBackground('Background failed, tap to retry');
+        bg.model = null;
+        return;
+      }
+      requestAnimationFrame(bgLoop);
+    }
+
+    function loadSegmenter() {
+      const base = 'https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/';
+      return new Promise((resolve, reject) => {
+        const tag = document.createElement('script');
+        tag.src = base + 'selfie_segmentation.js';
+        tag.onload = () => {
+          const model = new SelfieSegmentation({ locateFile: file => base + file });
+          model.setOptions({ modelSelection: 1 });
+          model.onResults(composeBackground);
+          resolve(model);
+        };
+        tag.onerror = reject;
+        document.head.appendChild(tag);
+      });
+    }
+
+    function stopBackground(label = 'Add Background') {
+      bg.on = false;
+      bg.canvas.classList.add('hidden');
+      bgLabel(label);
+    }
+
+    bgBtn.addEventListener('click', () => (bg.on ? stopBackground() : bgInput.click()));
+    bgInput.addEventListener('change', async () => {
+      const file = bgInput.files[0];
+      bgInput.value = '';
+      if (!file) return;
+      bgLabel('Loading…');
+      try {
+        const image = new Image();
+        image.src = URL.createObjectURL(file);
+        await image.decode();
+        bg.image = image;
+        bg.model = bg.model || await loadSegmenter();
+        bg.on = true;
+        bgLoop();
+      } catch (err) {
+        console.error(err);
+        stopBackground('Background failed, tap to retry');
+      }
+    });
+
+    // =========================================================
     // Aquarium mode
     // =========================================================
     const aqua = { on: false, canvas: document.getElementById('aquaCanvas') };
@@ -1220,7 +1313,11 @@
         const x = i * 220 + Math.sin(t * 0.4 + i * 2) * 60;
         g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 70, 0); g.lineTo(x - 90, 720); g.lineTo(x - 250, 720); g.fill();
       }
-      for (const f of fishes) {
+      const backCtx = bg.back.getContext('2d');
+      backCtx.clearRect(0, 0, 960, 720);
+      const front = g;
+      for (const [n, f] of fishes.entries()) {
+        const g = bg.on && n < 9 ? backCtx : front;
         const span = 960 + 2 * f.size;
         const glide = t + Math.sin(t * 0.9 + f.phase) * 0.6;
         const x = ((((f.x + f.dir * f.speed * glide) % span) + span) % span) - f.size;
