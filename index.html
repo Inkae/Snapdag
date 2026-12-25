@@ -154,6 +154,7 @@
     .xmas #snowbank { display:block; }
     #snowbank svg { display:block; width:100%; height:90px; }
   </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 </head>
 <body class="bg-studio-bg text-slate-100 font-sans min-h-screen flex flex-col studio-grid selection:bg-studio-coral selection:text-white">
 
@@ -289,6 +290,12 @@
         <div id="filterGroup" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2">
           <!-- Injected by JS -->
         </div>
+      </div>
+
+      <div id="recapBox" class="hidden rounded-3xl p-4 bg-studio-card border border-studio-border text-center">
+        <p class="text-sm mb-3">Your recap video is ready. Uploading it lets anyone with the QR code watch it for about a day.</p>
+        <button id="recapBtn" type="button" class="px-4 py-2.5 rounded-xl bg-studio-coral text-white text-sm font-semibold">Get video QR code</button>
+        <div id="recapQr" class="flex justify-center"></div>
       </div>
 
       <!-- Limited-time Christmas template -->
@@ -991,6 +998,8 @@
       const total = getLayoutShotCount();
       updateCapturedCount();
 
+      recap.start();
+
       for (let i = 0; i < total; i++) {
         shotIndicatorText.textContent = `Shot ${i + 1} of ${total}`;
         await runCountdown(3);
@@ -1006,6 +1015,9 @@
         if (i < total - 1) await wait(650);
       }
 
+      await wait(800);
+      recap.stop();
+
       state.isCapturing = false;
       shotIndicator.classList.add('hidden');
       shotIndicator.classList.remove('flex');
@@ -1015,6 +1027,71 @@
       downloadBtn.disabled = false;
       showToast('Awesome shots! Customize or download your strip.');
     }
+
+    // =========================================================
+    // Session recap video + QR code
+    // =========================================================
+    const recap = {
+      recorder: null, blob: null,
+      start() {
+        document.getElementById('recapBox').classList.add('hidden');
+        this.blob = null;
+        const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 360 });
+        if (!window.MediaRecorder || !canvas.captureStream) return;
+        const g = canvas.getContext('2d');
+        const draw = () => {
+          g.save();
+          g.filter = state.selectedFilter.css;
+          if (bg.on) g.drawImage(bg.canvas, 0, 0, 480, 360);
+          else {
+            const vw = video.videoWidth || 640, vh = video.videoHeight || 480;
+            const k = Math.max(480 / vw, 360 / vh);
+            if (state.isMirrored) { g.translate(480, 0); g.scale(-1, 1); }
+            g.drawImage(video, (480 - vw * k) / 2, (360 - vh * k) / 2, vw * k, vh * k);
+          }
+          g.restore();
+          if (aqua.on) g.drawImage(aqua.canvas, 0, 0, 480, 360);
+        };
+        draw();
+        this.timer = setInterval(draw, 66);
+        const type = ['video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+        const chunks = [];
+        this.recorder = new MediaRecorder(canvas.captureStream(15), { mimeType: type, videoBitsPerSecond: 800000 });
+        this.recorder.ondataavailable = e => chunks.push(e.data);
+        this.recorder.onstop = () => {
+          this.blob = new Blob(chunks, { type });
+          document.getElementById('recapBox').classList.remove('hidden');
+          document.getElementById('recapQr').innerHTML = '';
+          document.getElementById('recapBtn').classList.remove('hidden');
+        };
+        this.recorder.start();
+      },
+      stop() {
+        clearInterval(this.timer);
+        if (this.recorder?.state === 'recording') this.recorder.stop();
+      }
+    };
+
+    document.getElementById('recapBtn').addEventListener('click', async e => {
+      const btn = e.currentTarget, blob = recap.blob;
+      btn.disabled = true;
+      btn.textContent = 'Uploading…';
+      try {
+        const res = await fetch('/api/recap', { method: 'POST', headers: { 'content-type': blob.type }, body: blob });
+        if (!res.ok) throw new Error(res.status);
+        const { url } = await res.json();
+        const qr = qrcode(0, 'M');
+        qr.addData(`${location.origin}/watch.html?v=${encodeURIComponent(url)}`);
+        qr.make();
+        document.getElementById('recapQr').innerHTML = qr.createImgTag(4, 16);
+        btn.classList.add('hidden');
+        btn.textContent = 'Get video QR code';
+      } catch (err) {
+        console.error(err);
+        btn.textContent = 'Upload failed, tap to retry';
+      }
+      btn.disabled = false;
+    });
 
     function updateCapturedCount() {
       const total = getLayoutShotCount();
