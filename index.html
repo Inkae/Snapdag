@@ -1133,37 +1133,60 @@
     const aqua = { on: false, canvas: document.getElementById('aquaCanvas') };
     const rand = (a, b) => a + Math.random() * (b - a);
 
-    // Paint one fish (facing right) onto its own sprite
+    // Paint one tetra (facing right) onto its own sprite
     function makeFish([back, body, belly]) {
       const c = document.createElement('canvas'); c.width = 320; c.height = 200;
       const g = c.getContext('2d');
-      const shape = (d, fill) => { g.fillStyle = fill; g.fill(new Path2D(d)); };
-      // translucent fins and forked tail
-      const fin = 'rgba(225,240,245,0.55)';
-      shape('M80 100 Q35 70 8 38 Q40 90 38 100 Q40 112 8 162 Q35 130 80 108Z', fin);
-      shape('M135 58 Q140 12 172 8 Q178 35 205 52Z', fin);
-      shape('M105 132 Q100 180 135 188 Q165 165 205 146Z', fin);
-      const grad = g.createLinearGradient(0, 45, 0, 155);
-      grad.addColorStop(0, back); grad.addColorStop(0.5, body); grad.addColorStop(0.85, belly); grad.addColorStop(1, '#e8eef0');
-      const outline = 'M68 93 C110 62 145 45 190 48 C245 52 288 78 304 98 C290 112 278 128 240 146 C190 168 130 140 68 111Z';
-      shape(outline, grad);
-      g.save(); g.clip(new Path2D(outline));
-      // scales
-      g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 1;
-      for (let x = 80; x < 240; x += 11) for (let y = 55; y < 155; y += 10) {
-        g.beginPath(); g.arc(x + (y % 20 ? 5 : 0), y, 6, -1.2, 1.2); g.stroke();
+      // see-through fins with fine rays
+      const fin = (d, ox, oy, from, to, len) => {
+        const path = new Path2D(d);
+        g.save(); g.fillStyle = 'rgba(210,228,232,0.34)'; g.fill(path); g.clip(path);
+        g.strokeStyle = 'rgba(245,250,250,0.45)'; g.lineWidth = 0.8;
+        for (let a = from; a <= to; a += 0.09) {
+          g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox + Math.cos(a) * len, oy + Math.sin(a) * len); g.stroke();
+        }
+        g.restore();
+      };
+      fin('M74 100 C55 88 35 62 8 52 Q34 82 34 100 Q34 118 8 148 C35 138 55 112 74 106Z', 76, 102, 2.3, 4.0, 90);
+      fin('M140 60 Q138 30 150 8 Q185 25 196 52Z', 172, 66, 3.9, 5.0, 80);
+      fin('M92 118 Q90 150 104 172 Q150 165 200 145Z', 160, 115, 1.4, 2.9, 90);
+      const outline = 'M68 96 C92 86 115 52 168 46 C225 42 275 68 303 93 Q308 99 300 104 C280 128 250 150 205 152 C155 154 110 122 68 108Z';
+      const shape = new Path2D(outline);
+      const grad = g.createLinearGradient(0, 45, 0, 153);
+      grad.addColorStop(0, back); grad.addColorStop(0.38, body); grad.addColorStop(0.68, belly); grad.addColorStop(1, '#cfd9da');
+      g.fillStyle = grad; g.fill(shape);
+      g.save(); g.clip(shape);
+      // fine speckled scales
+      for (let x = 70; x < 250; x += 6) for (let y = 48; y < 152; y += 5) {
+        g.fillStyle = Math.random() < 0.5 ? `rgba(255,255,255,${Math.random() * 0.22})` : `rgba(0,0,0,${Math.random() * 0.13})`;
+        g.beginPath(); g.ellipse(x + (y % 10 ? 3 : 0), y, 2.6, 2, 0, 0, 7); g.fill();
       }
-      // wet highlight
-      const hi = g.createRadialGradient(190, 75, 3, 190, 75, 80);
-      hi.addColorStop(0, 'rgba(255,255,255,0.55)'); hi.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = hi; g.fillRect(60, 40, 260, 120);
+      // shaded tail, lateral line and iridescent sheen
+      const tail = g.createLinearGradient(60, 0, 150, 0);
+      tail.addColorStop(0, 'rgba(230,240,240,0.55)'); tail.addColorStop(1, 'rgba(230,240,240,0)');
+      g.fillStyle = tail; g.fillRect(60, 40, 90, 120);
+      g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(75, 101); g.quadraticCurveTo(170, 92, 240, 96); g.stroke();
+      const hi = g.createRadialGradient(195, 72, 2, 195, 72, 75);
+      hi.addColorStop(0, 'rgba(255,255,255,0.45)'); hi.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = hi; g.fillRect(60, 40, 250, 120);
       g.restore();
-      g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 2;
-      g.beginPath(); g.arc(225, 100, 35, -1, 1); g.stroke(); // gill
-      shape('M205 112 Q175 120 160 148 Q195 145 215 122Z', fin);
+      g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(230, 101, 34, -1.1, 1.1); g.stroke(); // gill
+      g.beginPath(); g.moveTo(303, 97); g.lineTo(288, 103); g.stroke(); // mouth
+      fin('M222 112 Q200 112 180 140 Q212 140 228 122Z', 226, 114, 2.0, 3.0, 55);
       const dot = (x, y, r, col) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
-      dot(267, 86, 13, '#f2e8c9'); dot(269, 86, 8, '#10151a'); dot(272, 82, 3, '#fff');
+      dot(270, 87, 12, '#c9c6a8'); dot(271, 87, 8.5, '#07090b'); dot(274, 83, 2.5, '#fff');
       return c;
+    }
+
+    // Soft copy for fish that are out of focus (works on iPhone, unlike canvas filters)
+    function soften(src) {
+      const small = document.createElement('canvas'); small.width = 80; small.height = 50;
+      small.getContext('2d').drawImage(src, 0, 0, 80, 50);
+      const out = document.createElement('canvas'); out.width = 320; out.height = 200;
+      out.getContext('2d').drawImage(small, 0, 0, 320, 200);
+      return out;
     }
 
     const sprites = [
@@ -1171,11 +1194,12 @@
       ['#a54b00', '#ff9a1f', '#ffd98a'], ['#8a7400', '#f5d91e', '#fff3a0'],
       ['#4a6a78', '#a9cdd8', '#e4f3f6']
     ].map(makeFish);
+    const softSprites = sprites.map(soften);
 
     // Sorted far to near; far fish are smaller, fainter and slower
     const fishes = Array.from({ length: 16 }, (_, i) => {
       const depth = i / 15;
-      return { sprite: sprites[i % 5], size: 60 + depth * depth * 190, alpha: 0.5 + depth * 0.5,
+      return { sprite: (depth < 0.4 ? softSprites : sprites)[i % 5], size: 60 + depth * depth * 190, alpha: 0.5 + depth * 0.5,
         speed: (25 + depth * 55) * rand(0.7, 1.3), dir: Math.random() < 0.5 ? -1 : 1,
         x: rand(0, 1300), y: i % 3 === 0 ? rand(520, 680) : rand(50, 650), phase: rand(0, 7) };
     });
@@ -1185,8 +1209,11 @@
       const g = aqua.canvas.getContext('2d'), t = now / 1000;
       g.clearRect(0, 0, 960, 720);
       const water = g.createLinearGradient(0, 0, 0, 720);
-      water.addColorStop(0, 'rgba(40,150,170,0.18)'); water.addColorStop(1, 'rgba(0,30,50,0.38)');
+      water.addColorStop(0, 'rgba(30,110,100,0.2)'); water.addColorStop(1, 'rgba(0,18,24,0.48)');
       g.fillStyle = water; g.fillRect(0, 0, 960, 720);
+      const edge = g.createRadialGradient(480, 330, 220, 480, 360, 640);
+      edge.addColorStop(0, 'rgba(0,10,12,0)'); edge.addColorStop(1, 'rgba(0,10,12,0.7)');
+      g.fillStyle = edge; g.fillRect(0, 0, 960, 720);
       // light rays
       g.fillStyle = 'rgba(190,240,255,0.06)';
       for (let i = 0; i < 5; i++) {
@@ -1195,10 +1222,11 @@
       }
       for (const f of fishes) {
         const span = 960 + 2 * f.size;
-        const x = ((((f.x + f.dir * f.speed * t) % span) + span) % span) - f.size;
+        const glide = t + Math.sin(t * 0.9 + f.phase) * 0.6;
+        const x = ((((f.x + f.dir * f.speed * glide) % span) + span) % span) - f.size;
         const y = f.y + Math.sin(t * 0.8 + f.phase) * 18;
         g.save();
-        g.translate(x, y); g.scale(f.dir * f.size / 320, f.size / 320);
+        g.translate(x, y); g.rotate(f.dir * Math.cos(t * 0.8 + f.phase) * 0.13); g.scale(f.dir * f.size / 320, f.size / 320);
         g.globalAlpha = f.alpha;
         // slice the sprite so the tail wiggles more than the head
         for (let sx = 0; sx < 320; sx += 8) {
@@ -1207,7 +1235,11 @@
         }
         g.restore();
       }
-      g.strokeStyle = 'rgba(220,250,255,0.6)'; g.lineWidth = 1.5;
+      // reflection on the front glass
+      const glass = g.createLinearGradient(0, 0, 960, 720);
+      glass.addColorStop(0.3, 'rgba(255,255,255,0)'); glass.addColorStop(0.42, 'rgba(220,250,245,0.07)'); glass.addColorStop(0.54, 'rgba(255,255,255,0)');
+      g.fillStyle = glass; g.fillRect(0, 0, 960, 720);
+      g.strokeStyle = 'rgba(220,250,255,0.35)'; g.lineWidth = 1;
       for (const b of bubbles) {
         const y = 730 - (((730 - b.y) + b.v * t) % 750);
         g.beginPath(); g.arc(b.x + Math.sin(t * 2 + b.y) * 6, y, b.r, 0, 7); g.stroke();
